@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct LibraryScreen: View {
     @ObservedObject var settings: AppSettings
@@ -117,17 +116,9 @@ struct LibraryScreen: View {
         .sheet(item: $downloader.shareItem) { item in
             ShareSheet(items: [item.url])
         }
-        .fileImporter(
-            isPresented: $showHTMLImporter,
-            allowedContentTypes: [.html]
-        ) { result in
-            switch result {
-            case .success(let url):
-                Task { @MainActor in
-                    openLocalHTML(url)
-                }
-            case .failure(let error):
-                banner = "打开本地 HTML 失败：\(error.localizedDescription)"
+        .sheet(isPresented: $showHTMLImporter) {
+            HTMLDocumentPicker(isPresented: $showHTMLImporter) { url in
+                openLocalHTML(url)
             }
         }
         .alert("下载失败", isPresented: Binding(
