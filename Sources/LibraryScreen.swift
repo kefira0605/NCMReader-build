@@ -11,7 +11,7 @@ struct LibraryScreen: View {
     @State private var isLoading = false
     @State private var isSyncing = false
     @State private var showHTMLImporter = false
-    @State private var loadGeneration = 0
+    @State private var localDocument: LocalHTMLDocument?
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -34,9 +34,9 @@ struct LibraryScreen: View {
                 ContentUnavailableView {
                     Label("书库没有加载", systemImage: "books.vertical")
                 } description: {
-                    Text(errorMessage ?? "请检查 WebDAV 设置")
+                    Text(errorMessage ?? "点右上角刷新加载书库")
                 } actions: {
-                    Button("重试") {
+                    Button("刷新") {
                         Task { await reload() }
                     }
                     Button("打开本地 HTML") {
@@ -109,7 +109,11 @@ struct LibraryScreen: View {
         .sheet(isPresented: $showSettings) {
             NavigationStack {
                 SetupView(settings: settings, onSaved: {
-                    Task { await reload() }
+                    if html == nil {
+                        errorMessage = "设置已保存，点右上角刷新加载书库"
+                    } else {
+                        banner = "设置已保存，点右上角刷新同步"
+                    }
                 })
             }
         }
@@ -120,6 +124,9 @@ struct LibraryScreen: View {
             HTMLDocumentPicker(isPresented: $showHTMLImporter) { url in
                 openLocalHTML(url)
             }
+        }
+        .fullScreenCover(item: $localDocument) { document in
+            LocalHTMLScreen(document: document)
         }
         .alert("下载失败", isPresented: Binding(
             get: { downloader.errorMessage != nil },
@@ -133,18 +140,17 @@ struct LibraryScreen: View {
 
     @MainActor
     private func initialLoad() async {
-        if html == nil, let cached = IndexCache.load() {
+        guard html == nil else { return }
+        if let cached = IndexCache.load() {
             html = cached
-            banner = "当前显示缓存索引，点右上角同步"
+            banner = "当前显示缓存索引，点右上角刷新同步"
         }
-        await reload()
     }
 
     @MainActor
     private func reload() async {
         guard !isSyncing else { return }
         isSyncing = true
-        let generation = loadGeneration
         if html == nil {
             isLoading = true
         }
@@ -156,13 +162,11 @@ struct LibraryScreen: View {
         do {
             let client = WebDAVClient(settings: settings)
             let fetched = try await client.fetchIndexHTML()
-            guard generation == loadGeneration else { return }
             html = fetched
             errorMessage = nil
             banner = nil
             Task.detached(priority: .utility) { try? IndexCache.save(fetched) }
         } catch {
-            guard generation == loadGeneration else { return }
             let message = (error as? AppError)?.message ?? error.localizedDescription
             if html == nil {
                 errorMessage = message
@@ -186,13 +190,18 @@ struct LibraryScreen: View {
             guard let text = String(data: data, encoding: .utf8) else {
                 throw AppError("本地 HTML 不是 UTF-8 编码，暂时无法打开")
             }
-            loadGeneration += 1
-            html = text
-            isLoading = false
-            errorMessage = nil
-            banner = "本地 HTML：\(url.lastPathComponent) · 点右上角刷新回到云端"
+            let document = LocalHTMLDocument(name: url.lastPathComponent, html: text)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                localDocument = document
+            }
         } catch {
-            banner = "打开本地 HTML 失败：\(error.localizedDescription)"
+            let message = "打开本地 HTML 失败：\(error.localizedDescription)"
+            if html == nil {
+                errorMessage = message
+            } else {
+                banner = message
+            }
         }
     }
 }

@@ -44,7 +44,7 @@ struct SetupView: View {
                         if isSaving {
                             ProgressView()
                         } else {
-                            Text(isFirstRun ? "保存并连接" : "保存")
+                            Text("保存")
                                 .fontWeight(.semibold)
                         }
                         Spacer()
@@ -52,7 +52,7 @@ struct SetupView: View {
                 }
                 .disabled(isSaving)
             } footer: {
-                Text("账号密码只保存在本机 Keychain，不会上传到其他服务器。")
+                Text("保存后点右上角刷新加载书库；账号密码只保存在本机 Keychain，不会上传到其他服务器。")
             }
         }
         .navigationTitle(isFirstRun ? "连接书库" : "设置")
