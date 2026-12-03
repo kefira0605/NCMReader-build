@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 
 struct LibraryWebView: UIViewRepresentable {
@@ -19,11 +20,13 @@ struct LibraryWebView: UIViewRepresentable {
         )
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.isOpaque = false
         webView.backgroundColor = .clear
 
+        context.coordinator.attach(to: webView)
         context.coordinator.load(html: html, baseURL: baseURL, in: webView)
         return webView
     }
@@ -36,20 +39,69 @@ struct LibraryWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        coordinator.detach()
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "download")
     }
 
-    final class Coordinator: NSObject, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         var parent: LibraryWebView
         var loadedHTML: String?
+        private var loadedBaseURL: URL?
+        private weak var webView: WKWebView?
+        private var activeObserver: NSObjectProtocol?
 
         init(_ parent: LibraryWebView) {
             self.parent = parent
         }
 
+        func attach(to webView: WKWebView) {
+            self.webView = webView
+            guard activeObserver == nil else { return }
+            activeObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self, weak webView] _ in
+                guard let self, let webView else { return }
+                self.reloadIfBlank(webView)
+            }
+        }
+
+        func detach() {
+            if let activeObserver {
+                NotificationCenter.default.removeObserver(activeObserver)
+                self.activeObserver = nil
+            }
+        }
+
+        deinit {
+            detach()
+        }
+
         func load(html: String, baseURL: URL?, in webView: WKWebView) {
             loadedHTML = html
+            loadedBaseURL = baseURL
             webView.loadHTMLString(html, baseURL: baseURL)
+        }
+
+        private func reloadIfBlank(_ webView: WKWebView) {
+            guard !webView.isLoading, loadedHTML != nil else { return }
+            webView.evaluateJavaScript("(document.documentElement && document.documentElement.innerHTML.length) || 0") { [weak self, weak webView] result, error in
+                guard let self, let webView else { return }
+                let length = (result as? NSNumber)?.intValue ?? 0
+                if error != nil || length == 0 {
+                    self.loadCurrent(in: webView)
+                }
+            }
+        }
+
+        private func loadCurrent(in webView: WKWebView) {
+            guard let loadedHTML else { return }
+            webView.loadHTMLString(loadedHTML, baseURL: loadedBaseURL)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            loadCurrent(in: webView)
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
