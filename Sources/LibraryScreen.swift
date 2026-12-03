@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct LibraryScreen: View {
     @ObservedObject var settings: AppSettings
@@ -10,6 +11,8 @@ struct LibraryScreen: View {
     @State private var banner: String?
     @State private var isLoading = false
     @State private var isSyncing = false
+    @State private var showHTMLImporter = false
+    @State private var loadGeneration = 0
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -36,6 +39,9 @@ struct LibraryScreen: View {
                 } actions: {
                     Button("重试") {
                         Task { await reload() }
+                    }
+                    Button("打开本地 HTML") {
+                        showHTMLImporter = true
                     }
                     Button("设置") {
                         showSettings = true
@@ -79,6 +85,14 @@ struct LibraryScreen: View {
                 }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    showHTMLImporter = true
+                } label: {
+                    Image(systemName: "doc.text")
+                }
+                .accessibilityLabel("打开本地 HTML")
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
                 if isSyncing {
                     ProgressView()
                 } else {
@@ -103,6 +117,19 @@ struct LibraryScreen: View {
         .sheet(item: $downloader.shareItem) { item in
             ShareSheet(items: [item.url])
         }
+        .fileImporter(
+            isPresented: $showHTMLImporter,
+            allowedContentTypes: [.html]
+        ) { result in
+            switch result {
+            case .success(let url):
+                Task { @MainActor in
+                    openLocalHTML(url)
+                }
+            case .failure(let error):
+                banner = "打开本地 HTML 失败：\(error.localizedDescription)"
+            }
+        }
         .alert("下载失败", isPresented: Binding(
             get: { downloader.errorMessage != nil },
             set: { if !$0 { downloader.errorMessage = nil } }
@@ -126,6 +153,7 @@ struct LibraryScreen: View {
     private func reload() async {
         guard !isSyncing else { return }
         isSyncing = true
+        let generation = loadGeneration
         if html == nil {
             isLoading = true
         }
@@ -137,17 +165,43 @@ struct LibraryScreen: View {
         do {
             let client = WebDAVClient(settings: settings)
             let fetched = try await client.fetchIndexHTML()
+            guard generation == loadGeneration else { return }
             html = fetched
             errorMessage = nil
             banner = nil
             Task.detached(priority: .utility) { try? IndexCache.save(fetched) }
         } catch {
+            guard generation == loadGeneration else { return }
             let message = (error as? AppError)?.message ?? error.localizedDescription
             if html == nil {
                 errorMessage = message
             } else {
                 banner = "同步失败：\(message)"
             }
+        }
+    }
+
+    @MainActor
+    private func openLocalHTML(_ url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        do {
+            let data = try Data(contentsOf: url)
+            guard let text = String(data: data, encoding: .utf8) else {
+                throw AppError("本地 HTML 不是 UTF-8 编码，暂时无法打开")
+            }
+            loadGeneration += 1
+            html = text
+            isLoading = false
+            errorMessage = nil
+            banner = "本地 HTML：\(url.lastPathComponent) · 点右上角刷新回到云端"
+        } catch {
+            banner = "打开本地 HTML 失败：\(error.localizedDescription)"
         }
     }
 }
