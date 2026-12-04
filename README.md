@@ -8,7 +8,8 @@
 - 启动时只读取本机缓存，不自动联网；要更新书库，点右上角刷新。
 - App 从后台回到前台时，如果 WebView 内容被系统回收，会自动重新渲染本机缓存，不会重新下载索引。
 - 右上角刷新按钮重新拉取索引，电脑端更新书库后点一下就能看到最新数据。
-- 右上角文件按钮可以从“文件”App 里选择本地 HTML，作为一个独立的全屏页面打开；它不接 WebDAV、不参与同步，关闭后书库页原样还在。
+- 右上角「工具箱」可以从“文件”App 导入 HTML 工具并长期收藏：文件复制进 App 沙盒，列表点一下就打开，不用每次翻文件；支持左滑删除、长按重命名。
+- 工具箱里的网页可以正常“导出”：网页的 `<a download>` 和 blob 下载交给 WKDownload 落到「文件 → 我的 iPhone → 书库 → 导出」，写完自动弹分享面板；网页调用 `ncmSave` 桥也能直接写盘。
 - 点 HTML 里的“下载”按钮，App 通过 WebDAV 下载原文件。
 - 下载前先 HEAD 检查云端是否存在；没上传的书会提示“这本书还没有上传到云盘”，不会打开 404 页面。
 - 下载完成后弹出 iOS 分享面板，可保存到“文件”或分享给 Reeden。
@@ -89,7 +90,8 @@ App 启动后会进入“连接书库”页面：
 ## 五、使用
 
 - **同步**：右上角 `arrow.clockwise`，重新拉取 `书库索引.html`；成功后覆盖本机缓存。
-- **打开本地 HTML**：点右上角 `doc.text`，从“文件”App 选一个本地 `.html`；App 会新开一个独立页面显示，不替换书库、不走 WebDAV、不参与同步。关闭后回到原来的书库页。
+- **工具箱**：点右上角 `square.grid.2x2`，点 `+` 从“文件”导入 `.html`；导入后自动打开一次。以后在列表里点名字就能打开，长按可重命名，左滑删除。
+- **导出**：在工具页里点它自己的“导出”，文件会写到 App 的「导出」目录（可在“文件”App 的「我的 iPhone → 书库」里看到），随后弹分享面板可存到“文件”或分享给 Reeden。
 - **搜索/排序/筛选**：仍然用 HTML 原来的界面。
 - **下载**：点某本书右侧“下载”，App 先 HEAD 检查云端文件，再走 WebDAV 下载；完成后弹分享面板。
 - **分享给 Reeden**：在分享面板里选 Reeden，或先“存储到文件”，再从 Reeden 导入。
@@ -97,7 +99,7 @@ App 启动后会进入“连接书库”页面：
 ## 六、已知问题
 
 1. 当前 HTML 仍会给“未上传”的书生成下载按钮；App 会在点击时提示“还没有上传到云盘”，但按钮本身不会消失。要彻底解决，需要改 Windows 端的 `library_index.py` 和 `library_index.html`，保留 `cloud_verified` 标记，只对已验证文件渲染下载按钮。
-2. 本地 HTML 只在本次打开时存在，关闭后不保留；需要长期固定本地索引的话，后面可以加“固定本地索引”开关。
+2. 工具箱里的 HTML 是副本，原文件在“文件”里删掉不影响；但工具自己写的 localStorage 会留在 App 的 WebView 里，清理缓存会丢。
 3. GitHub Actions 的 macOS runner 对新账号可能排队很久，甚至十几分钟后取消；这是调度限制，不是编译错误。换时间段重试，或换老一点的 GitHub 账号。
 4. 当前只支持 iPhone，`TARGETED_DEVICE_FAMILY = 1`。要支持 iPad，需要补 `UIActivityViewController` 的 popover 适配。
 5. HTML 约 20MB，首次拉取和 `loadHTMLString` 会有几秒等待；后续可以改成拉 `书库索引.jsonl.gz` 再原生渲染，但这一版先复用现有 HTML。
@@ -116,7 +118,12 @@ NCMReader/
 │  ├─ IndexCache.swift                 # 本机 HTML 缓存
 │  ├─ DownloadManager.swift            # WebDAV 下载 + 分享
 │  ├─ LibraryScreen.swift              # 书库主界面
-│  ├─ LibraryWebView.swift             # WKWebView + 下载桥
+│  ├─ LibraryWebView.swift             # 书库 WKWebView + 下载桥
+│  ├─ HTMLViewerView.swift             # 工具 WKWebView：WKDownload + ncmSave 桥
+│  ├─ LocalHTMLScreen.swift            # 单个工具的打开页
+│  ├─ ToolStore.swift                  # 工具箱数据（沙盒副本 + UserDefaults）
+│  ├─ ToolboxScreen.swift              # 工具箱列表
+│  ├─ AppFiles.swift                   # 导出/工具目录与文件名去重
 │  ├─ SetupView.swift                  # 设置页
 │  └─ ShareSheet.swift                 # 系统分享面板
 ├─ Resources/

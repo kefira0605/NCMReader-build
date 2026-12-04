@@ -11,3 +11,7 @@ xcuserdata/
 
 # XcodeGen output
 NCMReader.xcodeproj/
+
+# local artifacts
+*.zip
+*.bak-before-local-html

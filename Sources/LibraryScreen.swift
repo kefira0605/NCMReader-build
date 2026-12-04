@@ -10,8 +10,7 @@ struct LibraryScreen: View {
     @State private var banner: String?
     @State private var isLoading = false
     @State private var isSyncing = false
-    @State private var showHTMLImporter = false
-    @State private var localDocument: LocalHTMLDocument?
+    @State private var showToolbox = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -39,8 +38,8 @@ struct LibraryScreen: View {
                     Button("刷新") {
                         Task { await reload() }
                     }
-                    Button("打开本地 HTML") {
-                        showHTMLImporter = true
+                    Button("工具箱") {
+                        showToolbox = true
                     }
                     Button("设置") {
                         showSettings = true
@@ -85,11 +84,11 @@ struct LibraryScreen: View {
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
-                    showHTMLImporter = true
+                    showToolbox = true
                 } label: {
-                    Image(systemName: "doc.text")
+                    Image(systemName: "square.grid.2x2")
                 }
-                .accessibilityLabel("打开本地 HTML")
+                .accessibilityLabel("工具箱")
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 if isSyncing {
@@ -120,13 +119,8 @@ struct LibraryScreen: View {
         .sheet(item: $downloader.shareItem) { item in
             ShareSheet(items: [item.url])
         }
-        .sheet(isPresented: $showHTMLImporter) {
-            HTMLDocumentPicker(isPresented: $showHTMLImporter) { url in
-                openLocalHTML(url)
-            }
-        }
-        .fullScreenCover(item: $localDocument) { document in
-            LocalHTMLScreen(document: document)
+        .sheet(isPresented: $showToolbox) {
+            ToolboxScreen()
         }
         .alert("下载失败", isPresented: Binding(
             get: { downloader.errorMessage != nil },
@@ -176,32 +170,4 @@ struct LibraryScreen: View {
         }
     }
 
-    @MainActor
-    private func openLocalHTML(_ url: URL) {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessed {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        do {
-            let data = try Data(contentsOf: url)
-            guard let text = String(data: data, encoding: .utf8) else {
-                throw AppError("本地 HTML 不是 UTF-8 编码，暂时无法打开")
-            }
-            let document = LocalHTMLDocument(name: url.lastPathComponent, html: text)
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 450_000_000)
-                localDocument = document
-            }
-        } catch {
-            let message = "打开本地 HTML 失败：\(error.localizedDescription)"
-            if html == nil {
-                errorMessage = message
-            } else {
-                banner = message
-            }
-        }
-    }
 }
